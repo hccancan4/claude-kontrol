@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Claude Kontrol</string>
+    <string name="title_activity_main">Claude Kontrol</string>
+    <string name="package_name">app.claude.kontrol</string>
+    <string name="custom_url_scheme">app.claude.kontrol</string>
+</resources>

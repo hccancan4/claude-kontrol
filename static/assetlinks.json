@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.claude.kontrol",
+    "sha256_cert_fingerprints": ["9D:3B:B7:63:7B:94:CB:EB:45:B0:96:77:23:D1:22:3E:38:0E:95:FB:C7:D6:7E:96:EA:65:69:99:DD:A7:AB:87"]
+  }
+}]

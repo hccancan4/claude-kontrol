@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <meta name="theme-color" content="#0a0a0a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Claude">
+    <meta name="mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+    <link rel="icon" type="image/png" href="/static/favicon.png">
+    <title>Claude Kontrol</title>
+    <!-- Local CSS first so it can download in parallel with the CDN scripts below. -->
+    <link rel="stylesheet" href="/static/styles.css">
+    <!-- Preload main JS so the browser starts fetching it during HTML parse,
+         not when it reaches the <script defer> tag at the end of body. -->
+    <link rel="preload" as="script" href="/static/app.js">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body class="h-screen flex flex-col">
+
+<!-- ============ SIDEBAR ============ -->
+<div id="sidebar-overlay" class="hidden fixed inset-0 z-40 sidebar-overlay" onclick="closeSidebar()"></div>
+<aside id="sidebar" class="sidebar sidebar-closed fixed top-0 left-0 bottom-0 w-72 bg-[#0d0d0d] border-r border-[#1f1f1f] z-50 flex flex-col" style="padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);">
+    <div class="p-3 border-b border-[#1f1f1f] space-y-2">
+        <button onclick="newChat()" class="w-full bg-gradient-to-br from-[#c96442] to-[#d97757] hover:opacity-90 text-white rounded-xl py-2.5 px-4 font-medium flex items-center justify-center gap-2">
+            <span class="text-lg">+</span> Yeni Sohbet
+        </button>
+        <div class="relative">
+            <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="conv-search" type="search" placeholder="Sohbette ara..." class="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg pl-8 pr-3 py-2 text-sm text-white outline-none focus:border-[#d97757]" oninput="onSearchInput(this.value)">
+        </div>
+    </div>
+    <div class="flex-1 overflow-y-auto scrollbar p-2">
+        <div class="flex items-center justify-between px-2 pb-1">
+            <span class="text-xs text-gray-500 uppercase tracking-wider">Geçmiş</span>
+            <button onclick="deleteAllChats()" class="text-xs text-gray-600 hover:text-red-400">Hepsini Sil</button>
+        </div>
+        <div id="conv-list" class="space-y-1"></div>
+    </div>
+
+    <div id="stats-panel" class="border-t border-[#1f1f1f] bg-[#0a0a0a] text-xs p-3 space-y-2">
+        <div class="flex items-center justify-between">
+            <span class="text-gray-500">Model</span>
+            <span id="stat-model" class="text-[#d97757] font-medium truncate ml-2">—</span>
+        </div>
+        <div class="flex items-center justify-between">
+            <span class="text-gray-500">Son 5 saat</span>
+            <span id="stat-5h" class="text-gray-300">— mesaj</span>
+        </div>
+        <div class="flex items-center justify-between">
+            <span class="text-gray-500">Bugün</span>
+            <span id="stat-today" class="text-gray-300">— token</span>
+        </div>
+        <div class="flex items-center justify-between">
+            <span class="text-gray-500">Toplam</span>
+            <span id="stat-all" class="text-gray-300">—</span>
+        </div>
+        <button onclick="toggleStatsDetail()" class="w-full text-center text-gray-600 hover:text-gray-400 text-xs pt-1 border-t border-[#1f1f1f]">Detay ▾</button>
+        <div id="stats-detail" class="hidden space-y-1 pt-1 text-[11px] text-gray-500">
+            <div class="flex justify-between"><span>Pencere başl.</span><span id="stat-window-start">—</span></div>
+            <div class="flex justify-between"><span>5sa tokens</span><span id="stat-5h-tokens">—</span></div>
+            <div class="flex justify-between"><span>5sa tahmini</span><span id="stat-5h-cost">$0</span></div>
+            <div class="flex justify-between"><span>Sohbet sayısı</span><span id="stat-convs">0</span></div>
+        </div>
+    </div>
+
+    <div class="p-3 border-t border-[#1f1f1f]">
+        <form method="post" action="/logout">
+            <button type="submit" class="w-full text-gray-500 hover:text-red-400 text-sm py-2">Çıkış</button>
+        </form>
+    </div>
+</aside>
+
+<!-- ============ HEADER ============ -->
+<header class="flex-shrink-0 px-2 py-2.5 bg-[#0f0f0f] border-b border-[#1f1f1f] flex items-center justify-between gap-1">
+    <button onclick="openSidebar()" class="w-10 h-10 flex items-center justify-center rounded-lg hover:bg-[#1a1a1a] text-gray-300">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
+    <div class="flex items-center gap-2 flex-1 min-w-0 px-1">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#c96442] to-[#d97757] flex items-center justify-center flex-shrink-0">
+            <svg width="22" height="22" viewBox="0 0 100 100">
+                <rect x="8" y="32" width="22" height="6" rx="3" fill="white" opacity="0.45"/>
+                <rect x="14" y="46" width="22" height="6" rx="3" fill="white" opacity="0.7"/>
+                <rect x="8" y="60" width="18" height="6" rx="3" fill="white" opacity="0.5"/>
+                <polygon points="40,40 40,30 75,50 40,70 40,60 28,60 28,40" fill="white"/>
+            </svg>
+        </div>
+        <h1 id="conv-title" class="font-semibold truncate text-[15px]">Claude Kontrol</h1>
+    </div>
+    <button id="install-btn" onclick="installApp()" class="hidden text-[#d97757] text-xs px-2.5 py-1.5 rounded-lg border border-[#d97757]">Yükle</button>
+    <button onclick="openSheet('settings')" id="tts-indicator" class="w-10 h-10 flex items-center justify-center rounded-lg hover:bg-[#1a1a1a] text-gray-300" title="Ayarlar">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+    </button>
+    <button onclick="openRemote()" class="w-10 h-10 flex items-center justify-center rounded-lg hover:bg-[#1a1a1a] text-gray-300" title="Uzaktan kontrol">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><line x1="8" y1="22" x2="16" y2="22"/><line x1="12" y1="18" x2="12" y2="22"/></svg>
+    </button>
+</header>
+
+<!-- ============ CHAT ============ -->
+<main id="chat" class="flex-1 overflow-y-auto scrollbar p-4 space-y-4">
+    <div id="greeting" class="text-center text-gray-500 text-sm pt-8">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-[#c96442] to-[#d97757] flex items-center justify-center mb-4">
+            <svg width="36" height="36" viewBox="0 0 100 100">
+                    <rect x="8" y="32" width="22" height="6" rx="3" fill="white" opacity="0.45"/>
+                    <rect x="14" y="46" width="22" height="6" rx="3" fill="white" opacity="0.7"/>
+                    <rect x="8" y="60" width="18" height="6" rx="3" fill="white" opacity="0.5"/>
+                    <polygon points="40,40 40,30 75,50 40,70 40,60 28,60 28,40" fill="white"/>
+                </svg>
+        </div>
+        <p class="mb-5 text-gray-400">Bilgisayara ne yapmamı istersin?</p>
+        <div id="quick-chips" class="flex flex-wrap gap-2 justify-center px-4"></div>
+        <div id="greeting-macros" class="px-4 mt-2"></div>
+    </div>
+</main>
+
+<!-- ============ ATTACHED FILES ============ -->
+<div id="attached-files" class="hidden flex-shrink-0 px-3 py-2 bg-[#0d0d0d] border-t border-[#1f1f1f] flex flex-wrap gap-2"></div>
+
+<!-- ============ INPUT ============ -->
+<footer class="flex-shrink-0 px-2 py-2.5 bg-[#0a0a0a] border-t border-[#1f1f1f]" style="padding-bottom: max(10px, env(safe-area-inset-bottom));">
+    <div class="flex gap-1.5 max-w-3xl mx-auto items-end">
+        <input type="file" id="file-input" class="hidden" multiple onchange="handleFiles(this.files)">
+        <input type="file" id="gallery-input" class="hidden" accept="image/*,video/*" multiple onchange="handleFiles(this.files)">
+        <input type="file" id="camera-input" class="hidden" accept="image/*" capture="environment" onchange="handleFiles(this.files)">
+        <button onclick="openAttachMenu(this)" class="w-11 h-11 flex items-center justify-center rounded-full hover:bg-[#1a1a1a] text-gray-400 flex-shrink-0">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+        </button>
+        <textarea id="input" rows="1" placeholder="Mesaj yaz..." class="flex-1 min-w-0 bg-[#1a1a1a] border border-[#2a2a2a] rounded-2xl px-4 py-3 text-white outline-none focus:border-[#d97757] max-h-32" oninput="autoResize(this)" onkeydown="onKey(event)"></textarea>
+        <button id="mic" onclick="toggleMic()" class="w-11 h-11 flex items-center justify-center rounded-full hover:bg-[#1a1a1a] text-gray-400 flex-shrink-0">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        </button>
+        <button id="send" onclick="send()" class="w-11 h-11 bg-gradient-to-br from-[#c96442] to-[#d97757] hover:opacity-90 disabled:opacity-30 text-white rounded-full font-bold flex-shrink-0 flex items-center justify-center">
+            <svg id="send-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            <svg id="stop-icon" class="hidden" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        </button>
+    </div>
+</footer>
+
+<!-- ============ BOTTOM SHEET (Remote / Settings) ============ -->
+<div id="sheet-overlay" class="hidden fixed inset-0 z-40 sidebar-overlay" onclick="closeSheet()"></div>
+<div id="sheet" class="sheet sheet-closed fixed bottom-0 left-0 right-0 z-50 bg-[#0d0d0d] border-t border-[#1f1f1f] rounded-t-2xl flex flex-col" style="max-height: 85vh; height: 85vh;">
+    <div class="flex-shrink-0 flex items-center justify-between px-3 py-2.5 border-b border-[#1f1f1f] gap-2">
+        <div class="flex gap-1 overflow-x-auto flex-1 scrollbar">
+            <button onclick="switchSheetTab('macros')" data-tab="macros" class="sheet-tab text-sm px-3 py-1.5 rounded-lg text-gray-400 whitespace-nowrap">⚡ Rutinler</button>
+            <button onclick="switchSheetTab('settings')" data-tab="settings" class="sheet-tab text-sm px-3 py-1.5 rounded-lg text-gray-400 whitespace-nowrap">⚙️ Ayarlar</button>
+        </div>
+        <button onclick="closeSheet()" class="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-[#1a1a1a] text-gray-300 flex-shrink-0">✕</button>
+    </div>
+
+    <!-- Macros / Routines Tab -->
+    <div data-panel="macros" class="sheet-panel hidden flex-1 overflow-hidden flex flex-col p-3 gap-3">
+        <div class="flex items-center justify-between flex-shrink-0">
+            <p class="text-xs text-gray-500">Tek dokunuşla çalışan kişisel rutinlerin</p>
+            <button onclick="openMacroEditor()" class="key-btn text-xs bg-[#d97757] text-white border-none">+ Yeni</button>
+        </div>
+        <div id="macro-list" class="flex-1 overflow-y-auto scrollbar grid grid-cols-2 gap-2 content-start"></div>
+    </div>
+
+    <!-- Settings Tab -->
+    <div data-panel="settings" class="sheet-panel hidden flex-1 overflow-hidden flex-col p-2 gap-2">
+        <div class="flex gap-1 flex-shrink-0 px-1 overflow-x-auto scrollbar">
+            <button onclick="switchSettingsSub('appearance')" data-sub="appearance" class="settings-sub text-xs px-3 py-1.5 rounded-lg text-gray-400 whitespace-nowrap">🎨 Görünüm</button>
+            <button onclick="switchSettingsSub('voice')" data-sub="voice" class="settings-sub text-xs px-3 py-1.5 rounded-lg text-gray-400 whitespace-nowrap">🔊 Ses</button>
+            <button onclick="switchSettingsSub('quick')" data-sub="quick" class="settings-sub text-xs px-3 py-1.5 rounded-lg text-gray-400 whitespace-nowrap">⚡ Hızlı Komut</button>
+            <button onclick="switchSettingsSub('notif')" data-sub="notif" class="settings-sub text-xs px-3 py-1.5 rounded-lg text-gray-400 whitespace-nowrap">🔔 Bildirim</button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto scrollbar p-1 space-y-3">
+            <!-- Appearance -->
+            <div data-sub-panel="appearance" class="settings-sub-panel space-y-3">
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <div class="font-medium mb-3">🎨 Tema</div>
+                    <div class="flex gap-2">
+                        <button onclick="setTheme('dark')" data-theme="dark" class="theme-btn flex-1 key-btn flex items-center justify-center gap-2">🌙 Karanlık</button>
+                        <button onclick="setTheme('light')" data-theme="light" class="theme-btn flex-1 key-btn flex items-center justify-center gap-2">☀️ Aydınlık</button>
+                    </div>
+                </div>
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <div class="font-medium mb-2">🔠 Yazı Boyutu</div>
+                    <div class="flex gap-2">
+                        <button onclick="setFontSize('small')" data-fs="small" class="fontsize-btn flex-1 key-btn text-xs">A Küçük</button>
+                        <button onclick="setFontSize('normal')" data-fs="normal" class="fontsize-btn flex-1 key-btn text-sm">A Normal</button>
+                        <button onclick="setFontSize('large')" data-fs="large" class="fontsize-btn flex-1 key-btn text-base">A Büyük</button>
+                    </div>
+                </div>
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <div class="font-medium mb-1">🤖 Model</div>
+                    <p class="text-xs text-gray-500 mb-2">Haiku daha hızlı; Sonnet daha akıllı; Opus en güçlü</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="setModelPref('')" data-model="" class="model-btn key-btn">Otomatik</button>
+                        <button onclick="setModelPref('haiku')" data-model="haiku" class="model-btn key-btn">⚡ Haiku</button>
+                        <button onclick="setModelPref('sonnet')" data-model="sonnet" class="model-btn key-btn">⭐ Sonnet</button>
+                        <button onclick="setModelPref('opus')" data-model="opus" class="model-btn key-btn">💎 Opus</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Voice -->
+            <div data-sub-panel="voice" class="settings-sub-panel space-y-3 hidden">
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <label class="flex items-start justify-between cursor-pointer gap-3">
+                        <div>
+                            <div class="font-medium">🔊 Sesli Yanıt (TTS)</div>
+                            <div class="text-xs text-gray-500 mt-0.5">Claude'un cevaplarını sesli oku</div>
+                        </div>
+                        <input type="checkbox" id="setting-tts" onchange="toggleTTS(this.checked)" class="w-5 h-5 mt-1">
+                    </label>
+                </div>
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <div class="font-medium mb-2">🎤 TTS Sesi</div>
+                    <select id="tts-voice" onchange="setTTSVoice(this.value)" class="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm">
+                        <option value="">Otomatik</option>
+                    </select>
+                </div>
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <label class="flex items-start justify-between cursor-pointer gap-3">
+                        <div>
+                            <div class="font-medium">🎙️ Sürekli Dinleme</div>
+                            <div class="text-xs text-gray-500 mt-0.5">"Claude" de, sonra komutunu söyle</div>
+                        </div>
+                        <input type="checkbox" id="setting-handsfree" onchange="toggleHandsFree(this.checked)" class="w-5 h-5 mt-1">
+                    </label>
+                    <div id="handsfree-status" class="hidden mt-2 text-xs text-emerald-400">● Dinliyor — uyandırma kelimesini bekliyor</div>
+                </div>
+            </div>
+
+            <!-- Quick chips -->
+            <div data-sub-panel="quick" class="settings-sub-panel space-y-3 hidden">
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <div class="font-medium mb-2">⚡ Hızlı Komutlar</div>
+                    <p class="text-xs text-gray-500 mb-2">Hoş geldin ekranında görünür. Her satır: <code>ikon | etiket | komut</code></p>
+                    <textarea id="custom-chips" rows="8" class="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm font-mono" placeholder="🎵 | Müzik | Spotify aç"></textarea>
+                    <div class="flex gap-2 mt-2">
+                        <button onclick="saveCustomChips()" class="key-btn flex-1 bg-[#d97757] text-white border-none">Kaydet</button>
+                        <button onclick="resetChips()" class="key-btn">Varsayılan</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Notifications -->
+            <div data-sub-panel="notif" class="settings-sub-panel space-y-3 hidden">
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <label class="flex items-start justify-between cursor-pointer gap-3">
+                        <div>
+                            <div class="font-medium">🔔 Bildirimler</div>
+                            <div class="text-xs text-gray-500 mt-0.5">Uzun işlemler bitince bildirim gelsin</div>
+                        </div>
+                        <button onclick="ensureNotifPermission(true)" class="key-btn text-xs">İzin İste</button>
+                    </label>
+                </div>
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3">
+                    <div class="font-medium mb-1">📦 Veri Yönetimi</div>
+                    <p class="text-xs text-gray-500 mb-2">Tüm sohbet ve geçmiş kullanım verisini sıfırla</p>
+                    <button onclick="if(confirm('Tüm veriler silinsin mi?')) { fetch('/conversations',{method:'DELETE'}); localStorage.clear(); location.reload(); }" class="key-btn text-xs text-red-400 border-red-400/40">Tümünü Sıfırla</button>
+                </div>
+                <div class="bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-3 text-xs text-gray-500">
+                    Claude Kontrol · v1.0
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- Macro Editor Modal -->
+<div id="macro-editor" class="hidden fixed inset-0 z-[60] flex items-end sm:items-center justify-center sidebar-overlay" onclick="if(event.target===this) closeMacroEditor()">
+    <div class="bg-[#0d0d0d] border border-[#1f1f1f] rounded-t-2xl sm:rounded-2xl p-4 w-full max-w-md space-y-3" style="padding-bottom: max(16px, env(safe-area-inset-bottom));">
+        <div class="flex items-center justify-between">
+            <h3 class="font-semibold" id="macro-editor-title">Yeni Rutin</h3>
+            <button onclick="closeMacroEditor()" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[#1a1a1a]">✕</button>
+        </div>
+        <div class="flex gap-2">
+            <input id="macro-icon" type="text" maxlength="4" placeholder="🎵" class="w-16 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 text-center text-xl">
+            <input id="macro-name" type="text" maxlength="40" placeholder="Rutin adı (ör. Sabah)" class="flex-1 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2">
+        </div>
+        <textarea id="macro-prompt" rows="6" placeholder="Rutinin Claude'a yollayacağı komut. Örnek: 'Spotify aç, klasik liste başlat. Sonra İndirilenler'i temizle ve takvimimi söyle.'" class="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm"></textarea>
+        <div class="flex gap-2">
+            <button onclick="saveMacro()" class="flex-1 bg-gradient-to-br from-[#c96442] to-[#d97757] text-white rounded-lg py-2.5 font-medium">Kaydet</button>
+            <button id="macro-delete-btn" onclick="deleteCurrentMacro()" class="hidden key-btn text-red-400">Sil</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============ FULLSCREEN REMOTE MODE ============ -->
+<div id="remote-mode" class="hidden fixed inset-0 z-50 bg-[#0a0a0a] flex-col" style="padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);">
+    <!-- Top bar -->
+    <div class="flex-shrink-0 flex items-center gap-2 px-2 py-2 bg-[#0f0f0f] border-b border-[#1f1f1f]">
+        <button onclick="closeRemote()" class="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-[#1a1a1a] text-gray-300">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+        <span class="text-sm font-medium flex-1">Uzaktan Kontrol</span>
+        <select id="screen-fps" onchange="restartScreenStream()" class="key-btn text-xs">
+            <option value="6">6 fps</option>
+            <option value="10">10 fps</option>
+            <option value="15" selected>15 fps</option>
+            <option value="24">24 fps</option>
+            <option value="30">30 fps</option>
+            <option value="45">45 fps</option>
+            <option value="60">60 fps</option>
+        </select>
+        <button onclick="togglePip()" class="key-btn text-xs flex items-center gap-1" title="PiP">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2"/><rect x="13" y="11" width="7" height="5" rx="1" fill="currentColor"/></svg>
+            PiP
+        </button>
+    </div>
+
+    <!-- Hidden helpers (preserve element ids the rest of JS expects) -->
+    <span id="screen-status" class="hidden"></span>
+    <button id="screen-toggle" class="hidden" onclick="toggleScreenStream()"></button>
+
+    <!-- Live screen (view-only with optional click-to-tap toggle) -->
+    <div id="trackpad-screen-wrap" class="relative bg-black mx-2 mt-2 rounded-xl overflow-hidden flex-shrink-0" style="height: 52vh;">
+        <div id="remote-screen-slot" class="w-full h-full flex items-center justify-center"></div>
+        <button id="screen-interactive-toggle" onclick="toggleScreenInteractive()"
+            class="screen-overlay-btn absolute top-2 right-2 px-2.5 py-1 rounded-full text-[11px] font-medium border border-white/10"
+            style="background: rgba(0,0,0,0.45); color: rgba(255,255,255,0.65);"
+            title="Ekrana dokunarak tıklamayı aç/kapat">
+            👆 Off
+        </button>
+    </div>
+
+    <!-- Mouse buttons -->
+    <div class="flex gap-1.5 px-2 mt-2 flex-shrink-0">
+        <button onmousedown="mouse('down')" ontouchstart="mouse('down')" onmouseup="mouse('up')" ontouchend="mouse('up')" class="key-btn flex-1 text-xs">Sol Basılı</button>
+        <button onclick="mouse('right_click')" class="key-btn flex-1 text-xs">Sağ Tık</button>
+        <button onclick="ctrlSend({type:'double_click'})" class="key-btn flex-1 text-xs">Çift Tık</button>
+    </div>
+
+    <!-- Trackpad -->
+    <div id="trackpad" class="trackpad mx-2 mt-2 mb-1 flex items-center justify-center text-gray-600 text-xs select-none flex-1 min-h-0">
+        Hassas hareket için
+    </div>
+
+    <!-- Bottom: keyboard toggle -->
+    <div class="flex-shrink-0 flex justify-end gap-2 px-2 pb-1">
+        <button onclick="toggleRemoteKeyboard()" id="remote-kbd-toggle" class="key-btn text-xs flex items-center gap-1.5 px-3">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/></svg>
+            <span id="remote-kbd-toggle-label">Klavye</span>
+        </button>
+    </div>
+
+    <!-- Slide-up Keyboard Panel -->
+    <div id="remote-keyboard" class="hidden flex-shrink-0 bg-[#0d0d0d] border-t border-[#1f1f1f] p-2 space-y-2" style="max-height: 46vh; overflow-y: auto;">
+        <textarea id="kbd-text" rows="2" placeholder="Yazılacak metin..." class="w-full bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl px-3 py-2 text-white outline-none focus:border-[#d97757]"></textarea>
+        <div class="flex gap-2">
+            <button onclick="sendKeyText()" class="key-btn flex-1 bg-[#d97757] text-white border-none">Yaz</button>
+            <button onclick="document.getElementById('kbd-text').value=''" class="key-btn">Temizle</button>
+        </div>
+        <div class="text-xs text-gray-500 uppercase tracking-wider mb-1">Sık Kullanılan</div>
+        <div class="grid grid-cols-4 gap-2 mb-3">
+            <button onclick="sendKey('enter')" class="key-btn">Enter</button>
+            <button onclick="sendKey('escape')" class="key-btn">Esc</button>
+            <button onclick="sendKey('backspace')" class="key-btn">⌫</button>
+            <button onclick="sendKey('tab')" class="key-btn">Tab</button>
+            <button onclick="sendKey('up')" class="key-btn">↑</button>
+            <button onclick="sendKey('down')" class="key-btn">↓</button>
+            <button onclick="sendKey('left')" class="key-btn">←</button>
+            <button onclick="sendKey('right')" class="key-btn">→</button>
+            <button onclick="sendKey('space')" class="key-btn">Space</button>
+            <button onclick="sendKey('home')" class="key-btn">Home</button>
+            <button onclick="sendKey('end')" class="key-btn">End</button>
+            <button onclick="sendKey('delete')" class="key-btn">Del</button>
+        </div>
+        <div class="text-xs text-gray-500 uppercase tracking-wider mb-1">Kısayollar</div>
+        <div class="grid grid-cols-3 gap-2 mb-3">
+            <button onclick="sendHotkey(['ctrl','c'])" class="key-btn">Ctrl+C</button>
+            <button onclick="sendHotkey(['ctrl','v'])" class="key-btn">Ctrl+V</button>
+            <button onclick="sendHotkey(['ctrl','x'])" class="key-btn">Ctrl+X</button>
+            <button onclick="sendHotkey(['ctrl','z'])" class="key-btn">Ctrl+Z</button>
+            <button onclick="sendHotkey(['ctrl','y'])" class="key-btn">Ctrl+Y</button>
+            <button onclick="sendHotkey(['ctrl','a'])" class="key-btn">Ctrl+A</button>
+            <button onclick="sendHotkey(['ctrl','s'])" class="key-btn">Ctrl+S</button>
+            <button onclick="sendHotkey(['ctrl','f'])" class="key-btn">Ctrl+F</button>
+            <button onclick="sendHotkey(['ctrl','tab'])" class="key-btn">Ctrl+Tab</button>
+        </div>
+        <div class="text-xs text-gray-500 uppercase tracking-wider mb-1">Sistem</div>
+        <div class="grid grid-cols-3 gap-2 mb-3">
+            <button onclick="sendHotkey(['win'])" class="key-btn">Win</button>
+            <button onclick="sendHotkey(['win','d'])" class="key-btn">Masaüstü</button>
+            <button onclick="sendHotkey(['win','e'])" class="key-btn">Dosyalar</button>
+            <button onclick="sendHotkey(['alt','tab'])" class="key-btn">Alt+Tab</button>
+            <button onclick="sendHotkey(['alt','f4'])" class="key-btn">Alt+F4</button>
+            <button onclick="sendHotkey(['win','l'])" class="key-btn">Kilit</button>
+            <button onclick="sendHotkey(['win','left'])" class="key-btn">⊞ ←</button>
+            <button onclick="sendHotkey(['win','right'])" class="key-btn">⊞ →</button>
+            <button onclick="sendHotkey(['win','up'])" class="key-btn">⊞ ↑</button>
+        </div>
+        <div class="text-xs text-gray-500 uppercase tracking-wider mb-1">F-Tuşları</div>
+        <div class="grid grid-cols-6 gap-2">
+            <button onclick="sendKey('f1')" class="key-btn text-xs">F1</button>
+            <button onclick="sendKey('f2')" class="key-btn text-xs">F2</button>
+            <button onclick="sendKey('f3')" class="key-btn text-xs">F3</button>
+            <button onclick="sendKey('f4')" class="key-btn text-xs">F4</button>
+            <button onclick="sendKey('f5')" class="key-btn text-xs">F5</button>
+            <button onclick="sendKey('f6')" class="key-btn text-xs">F6</button>
+            <button onclick="sendKey('f7')" class="key-btn text-xs">F7</button>
+            <button onclick="sendKey('f8')" class="key-btn text-xs">F8</button>
+            <button onclick="sendKey('f9')" class="key-btn text-xs">F9</button>
+            <button onclick="sendKey('f10')" class="key-btn text-xs">F10</button>
+            <button onclick="sendKey('f11')" class="key-btn text-xs">F11</button>
+            <button onclick="sendKey('f12')" class="key-btn text-xs">F12</button>
+        </div>
+    </div>
+</div>
+
+<!-- Attach Source Menu -->
+<div id="attach-menu" class="hidden fixed inset-0 z-[60] sidebar-overlay" onclick="closeAttachMenu()">
+    <div class="absolute popover" id="attach-menu-popover">
+        <button onclick="pickFromCamera()"><span>📷</span><span>Kameradan çek</span></button>
+        <button onclick="pickFromGallery()"><span>🖼️</span><span>Galeriden seç</span></button>
+        <button onclick="pickFromFiles()"><span>📁</span><span>Dosyalardan seç</span></button>
+    </div>
+</div>
+
+<!-- Long-press Message Menu -->
+<div id="msg-menu" class="hidden fixed inset-0 z-[60] sidebar-overlay" onclick="closeMsgMenu()">
+    <div id="msg-menu-popover" class="popover absolute" style="top: 50%; left: 50%; transform: translate(-50%, -50%);"></div>
+</div>
+
+<!-- PiP Floating Window -->
+<div id="pip" class="pip-window hidden" style="bottom: 24px; right: 24px; width: 220px; height: 140px;">
+    <div class="pip-handle">
+        <button class="pip-btn" onclick="togglePip()" title="Kapat">✕</button>
+    </div>
+    <img id="pip-img" alt="" />
+    <div class="pip-resize"></div>
+</div>
+
+<script src="/static/app.js" defer></script>
+</body>
+</html>

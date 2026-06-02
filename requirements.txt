@@ -1,0 +1,22 @@
+# Web framework
+fastapi
+uvicorn[standard]
+python-multipart
+websockets
+
+# Claude Agent SDK (uses your Claude Code subscription via /login)
+claude-agent-sdk
+
+# Imaging & screen capture
+Pillow
+mss
+
+# Mouse/keyboard automation
+pyautogui
+
+# Windows-only: app launcher + native OCR
+pywinauto; platform_system == "Windows"
+winsdk; platform_system == "Windows"
+
+# Optional .env file support (graceful fallback if missing)
+python-dotenv
